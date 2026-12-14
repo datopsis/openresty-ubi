@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Refresh both signed UBI RPM locks for published glibc and OpenSSL fixes,
+  including current D-Bus, Expat, libzstd, systemd and OpenResty OpenSSL packages.
+
 - Complete the previously blocked lock refresh now that UBI publishes the fixes:
   update both signed RPM closures and pin the official UBI 9.9 Minimal/Micro bases.
 
