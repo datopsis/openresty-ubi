@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Retry transient publisher-key and seed downloads up to three total attempts
+  with backoff, checking response length and pinned SHA-256 before accepting.
+
 - Refresh both signed UBI RPM locks for published glibc and OpenSSL fixes,
   including current D-Bus, Expat, libzstd, systemd and OpenResty OpenSSL packages.
 

@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import shutil
+import ssl
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -23,14 +27,39 @@ class ApprovedRedirectHandler(urllib.request.HTTPRedirectHandler):
 def download(url: str, destination: Path, expected_sha256: str) -> None:
     opener = urllib.request.build_opener(ApprovedRedirectHandler())
     request = urllib.request.Request(url, headers={"User-Agent": "openresty-ubi-lock-updater/1"})
-    digest = hashlib.sha256()
-    with opener.open(request, timeout=30) as response, destination.open("wb") as output:
-        validate_url(response.geturl(), "final response")
-        for block in iter(lambda: response.read(1024 * 1024), b""):
-            digest.update(block)
-            output.write(block)
-    if digest.hexdigest() != expected_sha256:
-        raise LockError(f"SHA-256 mismatch for {destination.name}")
+    for attempt in range(3):
+        try:
+            digest = hashlib.sha256()
+            size = 0
+            with opener.open(request, timeout=30) as response, destination.open("wb") as output:
+                validate_url(response.geturl(), "final response")
+                length = response.headers.get("Content-Length")
+                if length is None or not length.isascii() or not length.isdecimal() or int(length) < 1:
+                    raise LockError(f"missing or invalid Content-Length for {destination.name}")
+                expected_size = int(length)
+                for block in iter(lambda: response.read(1024 * 1024), b""):
+                    size += len(block)
+                    digest.update(block)
+                    output.write(block)
+                if size != expected_size:
+                    raise LockError(f"size mismatch for {destination.name}")
+                if digest.hexdigest() != expected_sha256:
+                    raise LockError(f"SHA-256 mismatch for {destination.name}")
+            return
+        except Exception as error:
+            destination.unlink(missing_ok=True)
+            if isinstance(error, urllib.error.HTTPError):
+                retryable = error.code == 429 or 500 <= error.code <= 599
+                error.close()
+            elif isinstance(error, urllib.error.URLError):
+                retryable = isinstance(error.reason, (OSError, TimeoutError)) and not isinstance(
+                    error.reason, ssl.SSLError
+                )
+            else:
+                retryable = isinstance(error, (ConnectionError, TimeoutError, http.client.IncompleteRead))
+            if not retryable or attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def main() -> int:
