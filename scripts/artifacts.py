@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -12,6 +13,8 @@ import shutil
 import ssl
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -468,7 +471,7 @@ class ApprovedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def download(url: str, destination: Path, hosts: set[str], context: ssl.SSLContext,
-             token: str | None) -> None:
+             token: str | None, record: dict) -> None:
     headers = {"User-Agent": "openresty-ubi-artifact-acquirer/1"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -476,13 +479,37 @@ def download(url: str, destination: Path, hosts: set[str], context: ssl.SSLConte
         ApprovedRedirectHandler(hosts), urllib.request.HTTPSHandler(context=context)
     )
     request = urllib.request.Request(url, headers=headers)
-    try:
-        with opener.open(request, timeout=60) as response, destination.open("wb") as output:
-            shutil.copyfileobj(response, output)
-    except LockError:
-        raise
-    except Exception as exc:
-        fail(f"download failed ({type(exc).__name__})")
+    for attempt in range(3):
+        try:
+            with opener.open(request, timeout=60) as response, destination.open("wb") as output:
+                # Keys have no pinned size in the existing lock schema. Require
+                # a response length for those; RPMs use the reviewed lock size.
+                expected_size = record["size"]
+                if expected_size is None:
+                    length = response.headers.get("Content-Length")
+                    if length is None or not length.isascii() or not length.isdecimal() or int(length) < 1:
+                        fail("download has missing or invalid Content-Length")
+                    expected_size = int(length)
+                shutil.copyfileobj(response, output)
+            verify_file(destination, {**record, "size": expected_size}, destination.name)
+            return
+        except Exception as exc:
+            destination.unlink(missing_ok=True)
+            if isinstance(exc, urllib.error.HTTPError):
+                retryable = exc.code == 429 or 500 <= exc.code <= 599
+                exc.close()
+            elif isinstance(exc, urllib.error.URLError):
+                retryable = isinstance(exc.reason, (OSError, TimeoutError)) and not isinstance(
+                    exc.reason, ssl.SSLError
+                )
+            else:
+                retryable = isinstance(exc, (ConnectionError, TimeoutError, http.client.IncompleteRead))
+            if not retryable or attempt == 2:
+                if isinstance(exc, LockError):
+                    raise
+                # Preserve credential/URL redaction on all failure paths.
+                fail(f"download failed ({type(exc).__name__})")
+            time.sleep(2 ** attempt)
 
 
 def verify_file(path: Path, record: dict, logical_path: str) -> None:
@@ -570,7 +597,7 @@ def acquire_bundle(lock_path: Path, output: Path, include_sources: bool = False,
         for logical_path, record in artifacts.items():
             destination = temporary / logical_path
             destination.parent.mkdir(parents=True, exist_ok=True)
-            download(urls[logical_path], destination, hosts, context, token)
+            download(urls[logical_path], destination, hosts, context, token, record)
             verify_file(destination, record, logical_path)
         for filename, contents in manifest_contents(
             lock, sha256_file(lock_path), include_sources

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Retry transient publisher-key, seed and artifact-bundle downloads up to three
+  total attempts with backoff, verifying size and pinned SHA-256 before accepting.
+
 - Refresh both signed UBI RPM locks for Expat 2.5.0-9.el9_9.11, glibc
   2.34-290.el9_9.3, shadow-utils 4.9-17.el9_9.1 and systemd 252-79.el9_9.4.
 
