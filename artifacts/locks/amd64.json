@@ -3,7 +3,7 @@
   "bundle_version": 1,
   "architecture": "amd64",
   "rpm_architecture": "x86_64",
-  "generated_at": "2026-12-24T23:10:32Z",
+  "generated_at": "2026-12-26T06:02:34Z",
   "openresty_version": "1.31.8.1",
   "nginx_version": "1.31.8",
   "openresty_rpm_version": "1.31.8.1-1.el9",

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Re-resolve and verify both UBI RPM locks on 2026-12-26; package versions and
+  hashes are unchanged, including the installed glibc and shadow-utils fixes.
+
 - Retry transient publisher-key, seed and artifact-bundle downloads up to three
   total attempts with backoff, verifying size and pinned SHA-256 before accepting.
 
